@@ -214,7 +214,7 @@ fun TaskSettings() {
         SwitchRow("Reward icon for finished days", on, { on = it; DayMarks.setRewardOn(context, it) }, icon = WonderIcons.CheckCircle, tint = Color(0xFFF2A516), help = "When you finish every task due on a day, that day gets a small star in the month view. Just a little pat on the back.")
         if (on) {
             PanelDivider()
-            Row(Modifier.padding(16.dp, 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(16.dp, 10.dp).scrollRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DayMarks.ICONS.forEach { ic -> Chip(ic, icon == ic, { icon = ic; DayMarks.setRewardIcon(context, ic) }) }
             }
         }
@@ -253,7 +253,7 @@ fun TaskEditor(t: Task, groups: List<String>, onDismiss: () -> Unit, onSave: (Ta
             Field(notes, { notes = it }, "Notes", singleLine = false, minLines = 2)
 
             Text("Deadline", style = MaterialTheme.typography.titleSmall)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val dd = dayOf()
                 Chip("None", due == 0L, { setDay(null); hasTime = false; asEvent = false })
                 Chip("Today", dd == today, { setDay(today) }); Chip("Tomorrow", dd == today.plusDays(1), { setDay(today.plusDays(1)) })
@@ -274,7 +274,7 @@ fun TaskEditor(t: Task, groups: List<String>, onDismiss: () -> Unit, onSave: (Ta
                 Text("Reminders", style = MaterialTheme.typography.titleSmall)
                 Text(if (hasTime) "How long before it is due. Pick as many as you like." else "Tasks without a time count from 9:00. Pick as many as you like.",
                     style = MaterialTheme.typography.bodySmall, color = p.secondaryText)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val presets = listOf(0, 5, 15, 30, 60, 120, 1440, 10080)
                     (presets + remind.filter { it !in presets }.sorted()).forEach { m ->
                         Chip(if (m == 0) "At the time" else TaskLogic.span(m).replace(" minutes", " min").replace(" minute", " min"), m in remind,
@@ -283,7 +283,7 @@ fun TaskEditor(t: Task, groups: List<String>, onDismiss: () -> Unit, onSave: (Ta
                     Chip("Custom…", false, { custom = "before" }, WonderIcons.Add)
                 }
                 Text("Keep reminding until it's done", style = MaterialTheme.typography.titleSmall)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val presets = listOf(15, 30, 60, 120, 240)
                     Chip("Off", nag == 0, { nag = 0 })
                     (presets + listOfNotNull(nag.takeIf { it > 0 && it !in presets })).forEach { m -> Chip("Every " + TaskLogic.span(m).replace(" minutes", " min"), nag == m, { nag = m }) }
@@ -294,7 +294,7 @@ fun TaskEditor(t: Task, groups: List<String>, onDismiss: () -> Unit, onSave: (Ta
             }
 
             Text("Repeat", style = MaterialTheme.typography.titleSmall)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TaskLogic.REPEATS.forEach { (k, l) -> Chip(l, repeat == k, { repeat = k; if (k != "" && due == 0L) setDay(today) }) }
             }
             if (repeat in listOf("daily", "weekly", "monthly", "yearly")) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -303,13 +303,13 @@ fun TaskEditor(t: Task, groups: List<String>, onDismiss: () -> Unit, onSave: (Ta
                 Text("$every " + when (repeat) { "daily" -> "day"; "weekly" -> "week"; "monthly" -> "month"; else -> "year" } + if (every > 1) "s" else "", style = MaterialTheme.typography.titleSmall)
                 WButton("+", { if (every < 30) every++ }, kind = ButtonKind.Plain)
             }
-            if (repeat == "weekly") Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (repeat == "weekly") Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("M", "T", "W", "T", "F", "S", "S").forEachIndexed { i, n -> Chip(n, (days shr i) and 1 == 1, { days = days xor (1 shl i) }) }
             }
 
             Text("Group", style = MaterialTheme.typography.titleSmall)
             Field(group, { group = it }, "Group (like Work or Closing duties)")
-            if (groups.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (groups.isNotEmpty()) Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 groups.forEach { g -> Chip(g, group.equals(g, true), { group = g }) }
             }
 
@@ -330,7 +330,7 @@ fun TaskEditor(t: Task, groups: List<String>, onDismiss: () -> Unit, onSave: (Ta
 
             if (hasTime && due > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(asEvent, { asEvent = it }); Text("Show on the calendar like an event") }
-                if (asEvent) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (asEvent) Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(15 to "15 min", 30 to "30 min", 60 to "1 hour", 120 to "2 hours", 240 to "4 hours").forEach { (m, l) -> Chip(l, minutes == m, { minutes = m }) }
                 }
             }

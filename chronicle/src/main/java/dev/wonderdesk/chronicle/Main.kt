@@ -724,7 +724,7 @@ private fun EventEditor(initial: EventDraft, repo: CalendarRepo, onClose: () -> 
                 }
             }
             Panel(title = "Reminders") {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().scrollRow().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080).forEach { m ->
                         Chip(reminderLabel(m).replace(" before", ""), m in d.reminders, { d = d.copy(reminders = if (m in d.reminders) d.reminders - m else (d.reminders + m).sorted()) })
                     }
@@ -793,7 +793,7 @@ private fun JumpDialog(current: LocalDate, onDismiss: () -> Unit, onPick: (Local
                 Text("$year", Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineSmall)
                 IconButton(onClick = { year++ }) { Icon(WonderIcons.NavigateNext, "Next year", tint = p.accent) }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(-10, -5, -1, 1, 5).forEach { n -> Chip(if (n > 0) "+$n y" else "$n y", false, { year += n }) }
             }
             LazyVerticalGrid(GridCells.Fixed(4), Modifier.height(170.dp), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -870,7 +870,7 @@ private fun CalendarSettings(repo: CalendarRepo, granted: Boolean) {
     Panel(title = "Time and dates") {
         var ws by remember { mutableIntStateOf(prefs.getInt("weekStart", 0)) }
         Column(Modifier.padding(16.dp, 10.dp)) { Text("The week starts on", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(0 to "Automatic", 1 to "Monday", 7 to "Sunday", 6 to "Saturday").forEach { (v, n) -> Chip(n, ws == v, { ws = v; prefs.edit().putInt("weekStart", v).apply(); revision.intValue++ }) } } }
+            Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(0 to "Automatic", 1 to "Monday", 7 to "Sunday", 6 to "Saturday").forEach { (v, n) -> Chip(n, ws == v, { ws = v; prefs.edit().putInt("weekStart", v).apply(); revision.intValue++ }) } } }
         PanelDivider()
         var hrs by remember { mutableIntStateOf(prefs.getInt("hours", 0)) }
         Column(Modifier.padding(16.dp, 10.dp)) { Text("Clock", style = MaterialTheme.typography.labelLarge)
@@ -882,25 +882,25 @@ private fun CalendarSettings(repo: CalendarRepo, granted: Boolean) {
         PanelDivider()
         var vt by remember { mutableStateOf(prefs.getString("tab", "month") ?: "month") }
         Column(Modifier.padding(16.dp, 10.dp)) { Text("Open on", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("month" to "Month", "day" to "Day", "agenda" to "Agenda", "tasks" to "Tasks").forEach { (v, n) -> Chip(n, vt == v, { vt = v; prefs.edit().putString("tab", v).apply() }) } } }
+            Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("month" to "Month", "day" to "Day", "agenda" to "Agenda", "tasks" to "Tasks").forEach { (v, n) -> Chip(n, vt == v, { vt = v; prefs.edit().putString("tab", v).apply() }) } } }
     }
     Panel(title = "New events") {
         if (granted) {
             var dc by remember { mutableIntStateOf(prefs.getInt("defCal", -1)) }
             val writable = remember(cals) { cals.filter { it.writable } }
             if (writable.isNotEmpty()) { Column(Modifier.padding(16.dp, 10.dp)) { Text("Calendar for new events", style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("Automatic", dc == -1, { dc = -1; prefs.edit().putInt("defCal", -1).apply() })
                     writable.forEach { c -> Chip(c.name, dc == c.id.toInt(), { dc = c.id.toInt(); prefs.edit().putInt("defCal", c.id.toInt()).apply() }) } } }
                 PanelDivider() }
         }
         var len by remember { mutableIntStateOf(prefs.getInt("defLen", 60)) }
         Column(Modifier.padding(16.dp, 10.dp)) { Text("Length", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(15 to "15 min", 30 to "30 min", 60 to "1 hour", 90 to "90 min", 120 to "2 hours").forEach { (v, n) -> Chip(n, len == v, { len = v; prefs.edit().putInt("defLen", v).apply() }) } } }
+            Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(15 to "15 min", 30 to "30 min", 60 to "1 hour", 90 to "90 min", 120 to "2 hours").forEach { (v, n) -> Chip(n, len == v, { len = v; prefs.edit().putInt("defLen", v).apply() }) } } }
         PanelDivider()
         var rem by remember { mutableIntStateOf(prefs.getInt("defRem", 15)) }
         Column(Modifier.padding(16.dp, 10.dp)) { Text("Reminder", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(-1 to "None", 0 to "At the time", 5 to "5 min", 15 to "15 min", 30 to "30 min", 60 to "1 hour", 1440 to "1 day").forEach { (v, n) -> Chip(n, rem == v, { rem = v; prefs.edit().putInt("defRem", v).apply() }) } } }
+            Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(-1 to "None", 0 to "At the time", 5 to "5 min", 15 to "15 min", 30 to "30 min", 60 to "1 hour", 1440 to "1 day").forEach { (v, n) -> Chip(n, rem == v, { rem = v; prefs.edit().putInt("defRem", v).apply() }) } } }
     }
     Panel(title = "Notifications") {
         SwitchRow("Event reminders", reminders, { reminders = it; prefs.edit().putBoolean("reminders", it).apply() },

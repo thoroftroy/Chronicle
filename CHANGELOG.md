@@ -1,5 +1,9 @@
 # Chronicle changelog
 
+## v0.8.0
+
+- **Holidays.** Public holidays and well-known days (Thanksgiving, Mother's Day, Easter, bank holidays and more) for the United States, Canada or the United Kingdom now show in the month, day and agenda views as all-day entries, worked out on the phone with no account needed. Chronicle picks your country's set; Settings › Holidays changes it or turns them off. They don't send reminders
+
 ## v0.7.4
 
 - Fixed the thin bright horizontal lines across the moving background: the strips of light were drawn overlapping by a pixel, so every strip edge showed. They now meet exactly and fade smoothly

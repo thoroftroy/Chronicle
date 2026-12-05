@@ -272,11 +272,13 @@ private object OccCache {
 
 @Composable
 private fun rememberOccurrences(repo: CalendarRepo, from: Long, to: Long, rev: Int, query: String? = null): List<Occurrence> {
-    val key = "$from:$to:${query.orEmpty()}"
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val holidays = Holidays.country(context)
+    val key = "$from:$to:${query.orEmpty()}:$holidays"
     // Start from what we already know for this range (even from before the last change) and refresh in place.
     var list by remember(key) { mutableStateOf(OccCache.map.get(key) ?: emptyList()) }
     LaunchedEffect(key, rev) {
-        val fresh = withContext(Dispatchers.IO) { repo.occurrences(from, to, query) }
+        val fresh = withContext(Dispatchers.IO) { (repo.occurrences(from, to, query) + Holidays.between(holidays, from, to, query)).sortedWith(compareBy({ !it.allDay }, { it.begin })) }
         OccCache.map.put(key, fresh)
         if (fresh != list) list = fresh
     }
@@ -860,6 +862,12 @@ private fun CalendarSettings(repo: CalendarRepo, granted: Boolean) {
         ListRow("Add an account", icon = WonderIcons.Person, tint = Color(0xFF1E7FE8), chevron = true, onClick = {
             context.launchSafely(Intent(android.provider.Settings.ACTION_ADD_ACCOUNT).putExtra(android.provider.Settings.EXTRA_ACCOUNT_TYPES, arrayOf("com.google"))) {}
         })
+    }
+    Panel(title = "Holidays", footer = "Public holidays and well-known days like Mother's Day, worked out on this phone. They show in every view, can't be edited, and don't send reminders.") {
+        var hol by remember { mutableStateOf(Holidays.country(context)) }
+        Row(Modifier.fillMaxWidth().scrollRow().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (listOf("" to "None") + Holidays.COUNTRIES).forEach { (code, name) -> Chip(name, hol == code, { hol = code; Holidays.setCountry(context, code); OccCache.map.evictAll(); revision.intValue++ }) }
+        }
     }
     Panel(title = "Month view") {
         SwitchRow("Calendar fills the screen", MonthPrefs.full, { MonthPrefs.full = it; MonthPrefs.save(context) },

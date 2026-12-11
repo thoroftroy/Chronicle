@@ -6,6 +6,7 @@
 - **Reminders ring on the minute.** On Android 13 and newer, task and event reminders could arrive up to an hour late because the phone treated them as approximate. Chronicle now uses the calendar exact-alarm permission, so they ring at the time you set
 - **Remembers your account.** With several accounts, new events always started in the first one. Now they start in the calendar you used last (Settings, New events, "Last used"), unless you pick a fixed calendar there
 - **Widgets stop freezing.** Android only redraws widgets every half hour and no longer tells them when the day changes or a calendar syncs, so "in 5 min", Today and finished events got stuck. The Up next and countdown widgets now redraw at the moments they change: when an event starts or ends, each minute in the last hour before one, and at midnight. These redraws never wake the phone
+- Double-tap a word in any text box to select it, like everywhere else on the phone. Before, a double tap only moved the cursor
 
 ## v0.8.0
 

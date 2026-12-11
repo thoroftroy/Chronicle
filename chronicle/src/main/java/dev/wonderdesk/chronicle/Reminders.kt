@@ -176,28 +176,66 @@ private fun RemoteViews.applyLookSafe(look: dev.wonderdesk.shared.WidgetLook, pr
 class ChronicleWidget : AppWidgetProvider() {
     override fun onUpdate(c: Context, mgr: AppWidgetManager, ids: IntArray) {
         val p = goAsync(); val app = c.applicationContext
-        Thread { try { ids.forEach { runCatching { mgr.updateAppWidget(it, build(app, it)) } } } finally { p.finish() } }.start()
+        Thread { try { ids.forEach { runCatching { mgr.updateAppWidget(it, build(app, it)) } }; scheduleNext(app) } finally { p.finish() } }.start()
     }
     override fun onDeleted(c: Context, ids: IntArray) { ids.forEach { dev.wonderdesk.shared.WidgetPrefs(c, it).clear() } }
 
     override fun onReceive(c: Context, intent: Intent) {
         super.onReceive(c, intent)
-        if (intent.action == Intent.ACTION_PROVIDER_CHANGED || intent.action == Intent.ACTION_DATE_CHANGED || intent.action == Intent.ACTION_TIME_CHANGED) refresh(c)
+        if (intent.action == TICK || intent.action == Intent.ACTION_PROVIDER_CHANGED || intent.action == Intent.ACTION_DATE_CHANGED || intent.action == Intent.ACTION_TIME_CHANGED) {
+            val p = if (intent.action == TICK) goAsync() else null
+            refresh(c) { p?.finish() }
+        }
     }
 
     companion object {
+        const val TICK = "dev.wonderdesk.chronicle.WIDGET_TICK"
+
+        /**
+         * Android no longer tells widgets when the day changes or the calendar is edited, and only redraws them every half hour,
+         * so "in 5 min", "Today" and finished events went stale and the widget looked frozen. After every redraw this books the next
+         * one for the moment the widget would change: an event starting or ending, the countdown's next step (every minute inside the
+         * last hour, every 15 minutes inside a day) and midnight. The alarm never wakes the phone: it waits for the screen to come on.
+         */
+        fun scheduleNext(c: Context) {
+            val mgr = AppWidgetManager.getInstance(c)
+            val any = mgr.getAppWidgetIds(ComponentName(c, ChronicleWidget::class.java)).isNotEmpty() || mgr.getAppWidgetIds(ComponentName(c, CountdownWidget::class.java)).isNotEmpty()
+            val am = c.getSystemService(AlarmManager::class.java) ?: return
+            val pi = PendingIntent.getBroadcast(c, 9_400, Intent(c, ChronicleWidget::class.java).setAction(TICK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            if (!any) { am.cancel(pi); return }
+            val now = System.currentTimeMillis()
+            val midnight = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            var next = minOf(midnight, now + 60 * 60_000L)
+            if (ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) {
+                runCatching {
+                    CalendarRepo(c).occurrences(now, now + 2 * 86_400_000L).filter { it.end > now }.take(20).forEach { o ->
+                        if (o.begin > now) next = minOf(next, o.begin)
+                        next = minOf(next, o.end)
+                        val until = o.begin - now
+                        next = minOf(next, now + when { until in 0..3_600_000L -> 60_000L; until in 0..86_400_000L -> 15 * 60_000L; else -> 60 * 60_000L })
+                    }
+                }
+            }
+            next = next.coerceAtLeast(now + 30_000L)
+            runCatching { am.setWindow(AlarmManager.RTC, next, 30_000L, pi) }
+        }
+
+
         private val ROWS = listOf(R.id.w_row1, R.id.w_row2, R.id.w_row3, R.id.w_row4, R.id.w_row5)
         private val TITLES = listOf(R.id.w_t1, R.id.w_t2, R.id.w_t3, R.id.w_t4, R.id.w_t5)
         private val TIMES = listOf(R.id.w_s1, R.id.w_s2, R.id.w_s3, R.id.w_s4, R.id.w_s5)
         private val DOTS = listOf(R.id.w_d1, R.id.w_d2, R.id.w_d3, R.id.w_d4, R.id.w_d5)
 
-        fun refresh(c: Context) {
+        fun refresh(c: Context, done: (() -> Unit)? = null) {
             runCatching { CountdownWidget.refresh(c) }
             val app = c.applicationContext
             // Off the main thread: calendar queries must never make the app stutter.
             Thread {
-                val mgr = AppWidgetManager.getInstance(app)
-                mgr.getAppWidgetIds(ComponentName(app, ChronicleWidget::class.java)).forEach { runCatching { mgr.updateAppWidget(it, build(app, it)) } }
+                try {
+                    val mgr = AppWidgetManager.getInstance(app)
+                    mgr.getAppWidgetIds(ComponentName(app, ChronicleWidget::class.java)).forEach { runCatching { mgr.updateAppWidget(it, build(app, it)) } }
+                    scheduleNext(app)
+                } finally { done?.invoke() }
             }.start()
         }
 

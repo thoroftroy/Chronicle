@@ -260,14 +260,17 @@ fun TaskEditor(t: Task, groups: List<String>, onDismiss: () -> Unit, onSave: (Ta
                 Chip("Next week", dd == today.plusWeeks(1), { setDay(today.plusWeeks(1)) })
                 Chip(if (dd != null && dd !in listOf(today, today.plusDays(1), today.plusWeeks(1))) dd.format(DateTimeFormatter.ofPattern("d MMM")) else "Pick…", false, { pickDate = true }, WonderIcons.Event)
             }
-            if (due > 0) Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(hasTime, { on ->
-                    val d = dayOf() ?: today
-                    hasTime = on
-                    due = if (on) d.atTime(9, 0).atZone(tz).toInstant().toEpochMilli() else d.toEpochDay() * 86_400_000L
-                    if (!on) asEvent = false
-                })
-                Text("At a time" + if (hasTime) " · " + clock(due) else "", Modifier.clickable(enabled = hasTime) { pickTime = true })
+            if (due > 0) {
+                // The time is one tap: common times as chips, or any time from the clock. Picking a time also turns on "remind at the time".
+                fun setTime(h: Int, m: Int) { val d = dayOf() ?: today; hasTime = true; due = d.atTime(h, m).atZone(tz).toInstant().toEpochMilli(); if (remind.isEmpty()) remind.add(0) }
+                val tm = TaskLogic.dueTime(t.copy(due = due, dueHasTime = hasTime))
+                val presets = listOf(9 to 0, 12 to 0, 15 to 0, 18 to 0, 20 to 0)
+                Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("Any time", !hasTime, { val d = dayOf() ?: today; hasTime = false; due = d.toEpochDay() * 86_400_000L; asEvent = false })
+                    presets.forEach { (h, m) -> Chip(clock(today.atTime(h, m).atZone(tz).toInstant().toEpochMilli()), hasTime && tm?.hour == h && tm.minute == m, { setTime(h, m) }) }
+                    val other = hasTime && tm != null && presets.none { it.first == tm.hour && it.second == tm.minute }
+                    Chip(if (other) clock(due) else "Pick time…", other, { pickTime = true }, WonderIcons.Schedule)
+                }
             }
 
             if (due > 0) {
@@ -368,13 +371,15 @@ fun TaskEditor(t: Task, groups: List<String>, onDismiss: () -> Unit, onSave: (Ta
     @OptIn(ExperimentalMaterial3Api::class)
     if (pickDate) {
         val ds = rememberDatePickerState(initialSelectedDateMillis = dayOf()?.toEpochDay()?.times(86_400_000L))
-        DatePickerDialog(onDismissRequest = { pickDate = false }, confirmButton = { TextButton(onClick = { ds.selectedDateMillis?.let { setDay(LocalDate.ofEpochDay(it / 86_400_000L)) }; pickDate = false }) { Text("OK") } }) { DatePicker(ds) }
+        DatePickerDialog(onDismissRequest = { pickDate = false }, confirmButton = { TextButton(onClick = { ds.selectedDateMillis?.let { setDay(LocalDate.ofEpochDay(it / 86_400_000L)) }; pickDate = false; if (!hasTime && ds.selectedDateMillis != null) pickTime = true }) { Text("OK") } }) { DatePicker(ds) }
     }
     @OptIn(ExperimentalMaterial3Api::class)
     if (pickTime) {
-        val cur = LocalDateTime.ofInstant(Instant.ofEpochMilli(due), tz)
-        val ts = rememberTimePickerState(cur.hour, cur.minute)
-        WonderDialog(onDismissRequest = { pickTime = false }, title = { Text("Due time") }, text = { TimePicker(ts) },
-            confirmButton = { TextButton(onClick = { due = cur.toLocalDate().atTime(ts.hour, ts.minute).atZone(tz).toInstant().toEpochMilli(); pickTime = false }) { Text("OK") } })
+        val day = dayOf() ?: today
+        val start = if (hasTime) LocalDateTime.ofInstant(Instant.ofEpochMilli(due), tz).toLocalTime() else java.time.LocalTime.of(9, 0)
+        val ts = rememberTimePickerState(start.hour, start.minute)
+        WonderDialog(onDismissRequest = { pickTime = false }, title = { Text("Due time on " + day.format(DateTimeFormatter.ofPattern("EEE d MMM"))) }, text = { TimePicker(ts) },
+            confirmButton = { TextButton(onClick = { hasTime = true; due = day.atTime(ts.hour, ts.minute).atZone(tz).toInstant().toEpochMilli(); if (remind.isEmpty()) remind.add(0); pickTime = false }) { Text("OK") } },
+            dismissButton = { TextButton(onClick = { pickTime = false }) { Text(if (hasTime) "Cancel" else "No time") } })
     }
 }

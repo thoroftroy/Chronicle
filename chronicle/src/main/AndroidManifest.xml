@@ -3,7 +3,9 @@
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- A calendar may ring reminders on the minute; granted at install on Android 13 and newer. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <queries><package android:name="com.google.android.calendar" /></queries>
     <application android:enableOnBackInvokedCallback="true" android:label="Chronicle">
         <activity android:name=".MainActivity" android:exported="true" android:resizeableActivity="true" android:launchMode="singleTask">

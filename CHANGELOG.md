@@ -1,5 +1,12 @@
 # Chronicle changelog
 
+## v0.9.0
+
+- **Deadlines at a time in one tap.** Under a task's Deadline, a new row of times (9:00, 12:00, 15:00, 18:00, 20:00 or Pick time) sets when it is due, and picking a date with Pick asks for the time straight after. Setting a time turns on a reminder at that moment
+- **Reminders ring on the minute.** On Android 13 and newer, task and event reminders could arrive up to an hour late because the phone treated them as approximate. Chronicle now uses the calendar exact-alarm permission, so they ring at the time you set
+- **Remembers your account.** With several accounts, new events always started in the first one. Now they start in the calendar you used last (Settings, New events, "Last used"), unless you pick a fixed calendar there
+- **Widgets stop freezing.** Android only redraws widgets every half hour and no longer tells them when the day changes or a calendar syncs, so "in 5 min", Today and finished events got stuck. The Up next and countdown widgets now redraw at the moments they change: when an event starts or ends, each minute in the last hour before one, and at midnight. These redraws never wake the phone
+
 ## v0.8.0
 
 - **Holidays.** Public holidays and well-known days (Thanksgiving, Mother's Day, Easter, bank holidays and more) for the United States, Canada or the United Kingdom now show in the month, day and agenda views as all-day entries, worked out on the phone with no account needed. Chronicle picks your country's set; Settings › Holidays changes it or turns them off. They don't send reminders

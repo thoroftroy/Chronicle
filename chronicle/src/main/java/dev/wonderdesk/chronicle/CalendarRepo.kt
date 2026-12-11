@@ -93,6 +93,7 @@ data class Task(
 
 class CalendarRepo(private val context: Context) {
     /** Chronicle's own settings (week start, default event length and reminder, hour format). */
+    fun lastCalendar(): Long = context.getSharedPreferences("chronicle", Context.MODE_PRIVATE).getLong("lastCal", -1L)
     fun setting(k: String, d: Int) = context.getSharedPreferences("chronicle", Context.MODE_PRIVATE).getInt(k, d)
     private val cr get() = context.contentResolver
 
@@ -167,6 +168,8 @@ class CalendarRepo(private val context: Context) {
                  else cr.insert(Events.CONTENT_URI, v)?.let { ContentUris.parseId(it) } ?: throw IllegalStateException("The calendar refused the event")
         cr.delete(Reminders.CONTENT_URI, "${Reminders.EVENT_ID} = ?", arrayOf(id.toString()))
         d.reminders.distinct().forEach { m -> cr.insert(Reminders.CONTENT_URI, ContentValues().apply { put(Reminders.EVENT_ID, id); put(Reminders.MINUTES, m); put(Reminders.METHOD, Reminders.METHOD_ALERT) }) }
+        // The calendar you used last is the one the next event starts in (with several accounts, the first one is usually wrong).
+        context.getSharedPreferences("chronicle", Context.MODE_PRIVATE).edit().putLong("lastCal", calId).apply()
         return id
     }
 

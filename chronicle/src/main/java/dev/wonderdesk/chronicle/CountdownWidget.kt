@@ -181,7 +181,7 @@ class CountdownWidget : AppWidgetProvider() {
         }
     }
 
-    override fun onUpdate(c: Context, mgr: AppWidgetManager, ids: IntArray) { val p = goAsync(); updateAsync(c, ids) { p.finish() } }
+    override fun onUpdate(c: Context, mgr: AppWidgetManager, ids: IntArray) { val p = goAsync(); updateAsync(c, ids) { runCatching { ChronicleWidget.scheduleNext(c.applicationContext) }; p.finish() } }
     override fun onDeleted(c: Context, ids: IntArray) { ids.forEach { CountdownConfig.delete(c, it) } }
     override fun onReceive(c: Context, intent: Intent) {
         if (intent.action == PINNED) {

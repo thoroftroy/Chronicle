@@ -175,7 +175,7 @@ class CountdownWidget : AppWidgetProvider() {
                 if (next != null && next.begin - now >= 86_400_000L) v.setTextViewText(R.id.w_big, amountShort(next.begin - now))
                 if (next != null && next.end <= now) v.setTextViewText(R.id.w_big, amountShort(now - next.end) + " ago")
             }
-            v.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(c, 2100 + id, Intent(c, MainActivity::class.java).apply { next?.let { putExtra("event", it.eventId) } }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            v.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(c, 2100 + id, Intent(c, MainActivity::class.java).apply { next?.let { putExtra("event", it.eventId); putExtra("begin", it.begin) } }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             return v
         }

@@ -165,7 +165,11 @@ fun ChronicleApp() {
         MainActivity.incoming.value = null
         (context as ComponentActivity).intent = Intent()
         if (intent?.getBooleanExtra("new", false) == true) editing = newDraft(LocalDate.now(), repo)
-        intent?.getLongExtra("event", -1L)?.takeIf { it > 0 }?.let { id -> repo.load(id)?.let { editing = it } }
+        intent?.getLongExtra("event", -1L)?.takeIf { it > 0 }?.let { id ->
+            // Which round of a repeating event: the one that was tapped, or else the next one.
+            val begin = intent.getLongExtra("begin", -1L).takeIf { it > 0 }
+            editing = withContext(Dispatchers.IO) { repo.load(id)?.let { d -> if (d.rrule.isBlank()) d else d.copy(occurrence = begin ?: System.currentTimeMillis().let { now -> repo.occurrences(now, now + 366 * 86_400_000L).filter { it.eventId == id }.minByOrNull { it.begin }?.begin }) } }
+        }
         if (intent?.action == Intent.ACTION_VIEW && intent.data != null) {
             val list = withContext(Dispatchers.IO) { runCatching { Ics.parse(context.contentResolver.openInputStream(intent.data!!)!!.bufferedReader().readText()) }.getOrDefault(emptyList()) }
             if (list.isNotEmpty()) importing = list
@@ -229,12 +233,12 @@ fun ChronicleApp() {
         }
         val rev = revision.intValue
         when (tab) {
-            "day" -> DayView(repo, day, rev, tasks.toList(), onTask = ::toggleTaskOn, onDay = { selected = it.toEpochDay() }, onOpen = { o -> repo.load(o.eventId)?.let { editing = it } },
+            "day" -> DayView(repo, day, rev, tasks.toList(), onTask = ::toggleTaskOn, onDay = { selected = it.toEpochDay() }, onOpen = { o -> repo.load(o.eventId)?.let { editing = it.copy(occurrence = o.begin) } },
                 onNewAt = { t -> editing = newDraft(day, repo, t) })
-            "agenda" -> AgendaView(repo, day, rev, searching, tasks, onOpen = { o -> repo.load(o.eventId)?.let { editing = it } })
+            "agenda" -> AgendaView(repo, day, rev, searching, tasks, onOpen = { o -> repo.load(o.eventId)?.let { editing = it.copy(occurrence = o.begin) } })
             "tasks" -> TasksView(tasks, ::saveTasks, taskToEdit)
             else -> MonthView(repo, day, rev, tasks, onTask = ::toggleTaskOn, onOpenTask = { t -> tab = "tasks"; taskToEdit.value = t }, onSelect = { selected = it.toEpochDay() }, onOpenDay = { selected = it.toEpochDay(); tab = "day" },
-                onOpen = { o -> repo.load(o.eventId)?.let { editing = it } }, onNew = { editing = newDraft(day, repo) })
+                onOpen = { o -> repo.load(o.eventId)?.let { editing = it.copy(occurrence = o.begin) } }, onNew = { editing = newDraft(day, repo) })
         }
     }
     if (jump) JumpDialog(day, onDismiss = { jump = false }) { selected = it.toEpochDay(); jump = false }
@@ -652,6 +656,9 @@ private fun AgendaView(repo: CalendarRepo, from: LocalDate, rev: Int, searching:
     }
 }
 
+/** "Mon 4 Jan", with the year when it is another one: short enough to stand next to its label with large text. */
+private fun shortDay(d: LocalDate): String = d.format(DateTimeFormatter.ofPattern(if (d.year == LocalDate.now().year) "EEE d MMM" else "d MMM yyyy"))
+
 /* ------------------------------------------------ editor ------------------------------------------ */
 
 @Composable
@@ -706,18 +713,18 @@ private fun EventEditor(initial: EventDraft, repo: CalendarRepo, onClose: () -> 
                 }, icon = WonderIcons.WbSunny, tint = Color(0xFFF2A516))
                 PanelDivider()
                 ListRow("Starts", icon = WonderIcons.Schedule, tint = Color(0xFF2E9E44), trailing = {
-                    Row { TextButton(onClick = { pick = "startDate" }) { Text(startDt.format(DateTimeFormatter.ofPattern("EEE d MMM yyyy"))) }
+                    Row { TextButton(onClick = { pick = "startDate" }) { Text(shortDay(startDt.toLocalDate())) }
                         if (!d.allDay) TextButton(onClick = { pick = "startTime" }) { Text(timeText(d.start)) } }
                 })
                 PanelDivider()
                 ListRow("Ends", icon = WonderIcons.HourglassBottom, tint = Color(0xFFE5483C), trailing = {
-                    Row { TextButton(onClick = { pick = "endDate" }) { Text(endDt.format(DateTimeFormatter.ofPattern("EEE d MMM yyyy"))) }
+                    Row { TextButton(onClick = { pick = "endDate" }) { Text(shortDay(endDt.toLocalDate())) }
                         if (!d.allDay) TextButton(onClick = { pick = "endTime" }) { Text(timeText(d.end)) } }
                 })
                 PanelDivider()
                 var repeatMenu by remember { mutableStateOf(false) }
                 Box {
-                    ListRow("Repeat", icon = WonderIcons.Repeat, tint = Color(0xFF8E44AD), trailing = { Text(rruleLabel(d.rrule), color = p.secondaryText) }, chevron = true, onClick = { repeatMenu = true })
+                    ListRow("Repeat", subtitle = rruleEnd(d.rrule), icon = WonderIcons.Repeat, tint = Color(0xFF8E44AD), trailing = { Text(rruleLabel(d.rrule), color = p.secondaryText) }, chevron = true, onClick = { repeatMenu = true })
                     DropdownMenu(repeatMenu, { repeatMenu = false }, Modifier.background(p.panel)) {
                         listOf("" to "Does not repeat", "FREQ=DAILY" to "Every day", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR" to "Every weekday", "FREQ=WEEKLY" to "Every week",
                             "FREQ=WEEKLY;INTERVAL=2" to "Every two weeks", "FREQ=MONTHLY" to "Every month", "FREQ=YEARLY" to "Every year").forEach { (r, l) ->
@@ -776,8 +783,13 @@ private fun EventEditor(initial: EventDraft, repo: CalendarRepo, onClose: () -> 
             })
         }
     }
-    if (confirmDelete) ConfirmDialog("Delete event?", if (d.rrule.isNotBlank()) "This deletes every occurrence of this repeating event." else "This removes it from ${cals.find { it.id == d.calendarId }?.name ?: "the calendar"}.",
-        "Delete", onConfirm = { scope.launch { withContext(Dispatchers.IO) { runCatching { repo.delete(d.id!!) } }; onSaved() } }, onDismiss = { confirmDelete = false }, danger = true)
+    fun remove(what: () -> Unit) { scope.launch { val r = withContext(Dispatchers.IO) { runCatching(what) }; if (r.isSuccess) onSaved() else toastRef.value("The calendar didn't allow that. Check that you can change this calendar") } }
+    if (confirmDelete && initial.rrule.isNotBlank()) {
+        val begin = initial.occurrence ?: initial.start
+        DeleteRepeating("Delete repeating event?", Instant.ofEpochMilli(begin).atZone(if (initial.allDay) ZoneOffset.UTC else zone).toLocalDate(), onDismiss = { confirmDelete = false },
+            onOne = { remove { repo.deleteOccurrence(initial.id!!, begin) } }, onLater = { remove { repo.deleteFollowing(initial.id!!, begin) } }, onAll = { remove { repo.delete(initial.id!!) } })
+    } else if (confirmDelete) ConfirmDialog("Delete event?", "This removes it from ${cals.find { it.id == d.calendarId }?.name ?: "the calendar"}.",
+        "Delete", onConfirm = { remove { repo.delete(d.id!!) } }, onDismiss = { confirmDelete = false }, danger = true)
 }
 
 /* ----------------------------------------------- jump to date -------------------------------------- */

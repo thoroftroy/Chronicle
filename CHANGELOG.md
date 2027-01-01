@@ -1,5 +1,12 @@
 # Chronicle changelog
 
+## Unreleased
+
+- **Deleting something that repeats asks what should go** (reported 1 January): only this one, this and all later ones, or every one. For repeating events and for repeating tasks, also when you open the event from a reminder or the countdown widget
+- **Fixed: a repeating event opened with its end at its start**, and saving it then made it a minute long
+- A repeat that ends says until when
+- The start and end of an event no longer squeeze their labels with large text
+
 ## v0.9.2
 
 - **Swiping a row works every time.** A second swipe on the same row could repeat the first action instead of the one shown, and a row brought back after swiping it away could stay hidden. A shorter swipe is enough now, and a quick swipe is no longer taken for a tap

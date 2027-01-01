@@ -36,6 +36,8 @@ data class EventDraft(
     val id: Long? = null, val title: String = "", val calendarId: Long = -1, val allDay: Boolean = false,
     val start: Long = System.currentTimeMillis(), val end: Long = System.currentTimeMillis() + 3_600_000L,
     val location: String = "", val notes: String = "", val rrule: String = "", val reminders: List<Int> = listOf(15),
+    /** Which round of a repeating event was opened: when it begins. */
+    val occurrence: Long? = null,
 )
 
 data class CheckItem(val id: String = UUID.randomUUID().toString().take(8), val text: String, val done: Boolean = false)
@@ -68,6 +70,8 @@ data class Task(
     val nag: Int = 0,
     /** "Later" from a notification: one extra reminder at this moment. */
     val later: Long = 0L,
+    /** The last epoch day a repeating task comes up on (0 = no end), and days it was deleted from. */
+    val until: Long = 0L, val skip: List<Long> = emptyList(),
 ) {
     fun toJson() = JSONObject().put("id", id).put("title", title).put("notes", notes).put("due", due).put("dueHasTime", dueHasTime)
         .put("done", done).put("priority", priority).put("list", list).put("created", created).put("completedAt", completedAt)
@@ -76,7 +80,7 @@ data class Task(
         .put("history", JSONArray(history.takeLast(800)))
         .put("checks", JSONObject().also { o -> checks.entries.sortedBy { it.key }.takeLast(60).forEach { (d, ids) -> o.put(d.toString(), JSONArray(ids)) } })
         .put("asEvent", asEvent).put("minutes", minutes)
-        .put("remind", JSONArray(remind)).put("nag", nag).put("later", later)
+        .put("remind", JSONArray(remind)).put("nag", nag).put("later", later).put("until", until).put("skip", JSONArray(skip))
     companion object {
         fun from(o: JSONObject): Task {
             val cl = o.optJSONArray("checklist")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).let { c -> CheckItem(c.optString("id").ifBlank { UUID.randomUUID().toString().take(8) }, c.optString("text"), c.optBoolean("done")) } } } ?: emptyList()
@@ -86,7 +90,8 @@ data class Task(
                 o.optBoolean("done"), o.optInt("priority"), o.optString("list"), o.optLong("created"), o.optLong("completedAt"),
                 cl, o.optString("repeat"), o.optInt("every", 1).coerceAtLeast(1), o.optInt("days"), o.optLong("anchor"), hist, ch,
                 o.optBoolean("asEvent"), o.optInt("minutes", 60),
-                o.optJSONArray("remind")?.let { a -> (0 until a.length()).map { a.getInt(it) }.distinct().sorted() } ?: listOf(0), o.optInt("nag"), o.optLong("later"))
+                o.optJSONArray("remind")?.let { a -> (0 until a.length()).map { a.getInt(it) }.distinct().sorted() } ?: listOf(0), o.optInt("nag"), o.optLong("later"),
+                o.optLong("until"), o.optJSONArray("skip")?.let { a -> (0 until a.length()).map { a.getLong(it) } } ?: emptyList())
         }
     }
 }
@@ -175,17 +180,54 @@ class CalendarRepo(private val context: Context) {
 
     fun delete(eventId: Long) { cr.delete(ContentUris.withAppendedId(Events.CONTENT_URI, eventId), null, null) }
 
-    /** Remove just one occurrence of a repeating event. */
+    /**
+     * Remove just one occurrence of a repeating event. An account's calendar gets a cancelled exception. Android can't match those to an event
+     * that no account knows (it then hides every round, or brings the deleted one back), so there the day goes into the event itself.
+     */
     fun deleteOccurrence(eventId: Long, begin: Long) {
-        val uri = Events.CONTENT_EXCEPTION_URI.buildUpon().appendPath(eventId.toString()).build()
-        cr.insert(uri, ContentValues().apply { put(Events.ORIGINAL_INSTANCE_TIME, begin); put(Events.STATUS, Events.STATUS_CANCELED) })
+        val (known, skipped) = cr.query(ContentUris.withAppendedId(Events.CONTENT_URI, eventId), arrayOf(Events._SYNC_ID, Events.EXDATE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) !c.getString(0).isNullOrEmpty() to c.getString(1).orEmpty() else null } ?: return
+        if (known) {
+            val uri = Events.CONTENT_EXCEPTION_URI.buildUpon().appendPath(eventId.toString()).build()
+            cr.insert(uri, ContentValues().apply { put(Events.ORIGINAL_INSTANCE_TIME, begin); put(Events.STATUS, Events.STATUS_CANCELED) })
+            return
+        }
+        val d = load(eventId) ?: return
+        retime(eventId, d, ContentValues().apply { put(Events.RRULE, d.rrule); put(Events.EXDATE, (skipped.split(',').filter { it.isNotBlank() } + stamp(begin, d.allDay)).distinct().joinToString(",")) })
+    }
+
+    /** The calendar wants the whole timing together when the repeat changes. */
+    private fun retime(eventId: Long, d: EventDraft, v: ContentValues) {
+        v.put(Events.DTSTART, d.start); v.putNull(Events.DTEND)
+        v.put(Events.DURATION, if (d.allDay) "P${((d.end - d.start) / 86_400_000L).coerceAtLeast(1)}D" else "P${((d.end - d.start) / 1000).coerceAtLeast(0)}S")
+        check(cr.update(ContentUris.withAppendedId(Events.CONTENT_URI, eventId), v, null, null) > 0) { "The calendar refused the change" }
+    }
+
+    /** Ends a repeating event before the round that begins at [begin]: that one and everything after it go, the earlier ones stay. */
+    fun deleteFollowing(eventId: Long, begin: Long) {
+        val d = load(eventId) ?: return
+        if (d.rrule.isBlank() || begin <= d.start) { delete(eventId); return }
+        // Rounds that were moved or changed on their own are events of their own, and would stay behind.
+        cr.query(Events.CONTENT_URI, arrayOf(Events._ID), "${Events.ORIGINAL_ID} = ? AND ${Events.ORIGINAL_INSTANCE_TIME} >= ?", arrayOf(eventId.toString(), begin.toString()), null)?.use { c ->
+            buildList { while (c.moveToNext()) add(c.getLong(0)) }
+        }.orEmpty().forEach { delete(it) }
+        retime(eventId, d, ContentValues().apply { put(Events.RRULE, endBefore(d.rrule, begin, d.allDay)) })
     }
 
     companion object {
+        /** A moment the way calendar rules write it. */
+        private fun stamp(at: Long, allDay: Boolean) = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneOffset.UTC)
+            .format(java.time.format.DateTimeFormatter.ofPattern(if (allDay) "yyyyMMdd" else "yyyyMMdd'T'HHmmss'Z'", java.util.Locale.ROOT))
+        /** [rule] with its last round before [begin]: it ends with the day before. */
+        fun endBefore(rule: String, begin: Long, allDay: Boolean): String {
+            val until = stamp((if (allDay) begin else java.time.Instant.ofEpochMilli(begin).atZone(java.time.ZoneId.systemDefault()).toLocalDate().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()) - 1000, allDay)
+            return rule.removePrefix("RRULE:").split(';').filter { it.isNotBlank() && !it.startsWith("UNTIL=", true) && !it.startsWith("COUNT=", true) }.joinToString(";") + ";UNTIL=$until"
+        }
         const val LOCAL_ACCOUNT = "Chronicle"
+        /** Calendars write an hour as PT1H, PT3600S and also, without the T, as P3600S (this app does too). */
         fun parseDuration(s: String?): Long {
             if (s.isNullOrBlank()) return 3_600_000L
-            val m = Regex("P(?:(\\d+)W)?(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?)?").find(s) ?: return 3_600_000L
+            val m = Regex("P(?:(\\d+)W)?(?:(\\d+)D)?T?(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?").find(s) ?: return 3_600_000L
             val (w, d, h, mi, se) = m.destructured
             return ((w.toLongOrNull() ?: 0) * 604800 + (d.toLongOrNull() ?: 0) * 86400 + (h.toLongOrNull() ?: 0) * 3600 + (mi.toLongOrNull() ?: 0) * 60 + (se.toLongOrNull() ?: 0)) * 1000
         }
@@ -290,6 +332,13 @@ fun countdown(now: Long, begin: Long, end: Long): String {
     }
     return if (past) "$text ago" else "in $text"
 }
+
+/** "Until 8 Jan 2027" for a repeat that ends, or null. */
+fun rruleEnd(r: String): String? = Regex("UNTIL=(\\d{8})(T\\d{6}Z)?").find(r)?.let { m -> runCatching {
+    val f = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
+    val day = if (m.groupValues[2].isEmpty()) java.time.LocalDate.parse(m.groupValues[1], java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+        else java.time.LocalDateTime.parse(m.groupValues[1] + m.groupValues[2], f).atZone(java.time.ZoneOffset.UTC).withZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDate()
+    "Until " + day.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")) }.getOrNull() }
 
 fun rruleLabel(r: String): String = when {
     r.isBlank() -> "Does not repeat"

@@ -39,7 +39,7 @@ object TaskLogic {
     fun scheduledOn(t: Task, day: LocalDate): Boolean {
         if (!repeats(t)) return dueDay(t) == day
         val a = anchorDay(t)
-        if (day.isBefore(a)) return false
+        if (day.isBefore(a) || (t.until > 0 && day.toEpochDay() > t.until) || day.toEpochDay() in t.skip) return false
         val n = t.every.coerceAtLeast(1)
         return when (t.repeat) {
             "daily" -> ChronoUnit.DAYS.between(a, day) % n == 0L
@@ -54,6 +54,11 @@ object TaskLogic {
             else -> false
         }
     }
+
+    /** Without the round on [day]. */
+    fun without(t: Task, day: LocalDate): Task = t.copy(skip = (t.skip + day.toEpochDay()).distinct(), later = 0L)
+    /** Without the round on [day] and all later ones, or null when nothing is left. */
+    fun endingBefore(t: Task, day: LocalDate): Task? = if (!day.isAfter(anchorDay(t))) null else t.copy(until = day.toEpochDay() - 1, later = 0L)
 
     fun doneOn(t: Task, day: LocalDate): Boolean = if (repeats(t)) day.toEpochDay() in t.history else t.done
 

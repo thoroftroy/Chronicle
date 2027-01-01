@@ -43,8 +43,8 @@ object Notify {
 
     fun enabled(c: Context) = c.getSharedPreferences("chronicle", Context.MODE_PRIVATE).getBoolean("reminders", true)
 
-    fun openApp(c: Context, code: Int, eventId: Long = -1) = PendingIntent.getActivity(c, code,
-        Intent(c, MainActivity::class.java).putExtra("event", eventId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+    fun openApp(c: Context, code: Int, eventId: Long = -1, begin: Long = -1) = PendingIntent.getActivity(c, code,
+        Intent(c, MainActivity::class.java).putExtra("event", eventId).putExtra("begin", begin).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     /** Schedules a due-time notification for every open task with a time. */
@@ -95,7 +95,7 @@ class EventReminderReceiver : BroadcastReceiver() {
                     m.notify((id * 31 + begin).toInt(), Notification.Builder(c, Notify.EVENTS).setSmallIcon(android.R.drawable.ic_menu_my_calendar)
                         .setContentTitle(title).setContentText(listOf(whenText, where).filter { it.isNotBlank() }.joinToString(" · "))
                         .setCategory(Notification.CATEGORY_EVENT).setWhen(begin).setShowWhen(true)
-                        .setContentIntent(Notify.openApp(c, id.toInt(), id)).setAutoCancel(true).build())
+                        .setContentIntent(Notify.openApp(c, id.toInt(), id, begin)).setAutoCancel(true).build())
                 }
             }
         }

@@ -16,6 +16,30 @@ class TaskLogicTest {
         assertTrue(TaskLogic.scheduledOn(t, mon.plusDays(30)))
     }
 
+    @Test fun deleting_one_day_or_all_later_ones() {
+        val t = daily(); val wed = mon.plusDays(2)
+        val one = TaskLogic.without(t, wed)
+        assertTrue(TaskLogic.scheduledOn(one, wed.minusDays(1))); assertFalse(TaskLogic.scheduledOn(one, wed)); assertTrue(TaskLogic.scheduledOn(one, wed.plusDays(1)))
+        assertEquals(wed.plusDays(1), TaskLogic.nextDay(one, wed))
+        val cut = TaskLogic.endingBefore(t, wed)!!
+        assertTrue(TaskLogic.scheduledOn(cut, wed.minusDays(1))); assertFalse(TaskLogic.scheduledOn(cut, wed)); assertFalse(TaskLogic.scheduledOn(cut, wed.plusDays(300)))
+        assertNull(TaskLogic.nextDay(cut, wed))
+        assertNull(TaskLogic.endingBefore(t, mon))
+    }
+
+    @Test fun lengths_of_repeating_events_are_read_in_every_form() {
+        for (x in listOf("P3600S", "PT3600S", "PT1H", "PT60M")) assertEquals(x, 3_600_000L, CalendarRepo.parseDuration(x))
+        assertEquals(86_400_000L, CalendarRepo.parseDuration("P1D")); assertEquals(7 * 86_400_000L, CalendarRepo.parseDuration("P1W")); assertEquals(90_000_000L, CalendarRepo.parseDuration("P1DT1H"))
+    }
+
+    @Test fun a_repeat_rule_ends_before_the_chosen_round() {
+        val begin = LocalDate.of(2027, 1, 8).atTime(9, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val ended = CalendarRepo.endBefore("FREQ=WEEKLY;BYDAY=FR;COUNT=20", begin, false)
+        assertTrue(ended, ended.matches(Regex("FREQ=WEEKLY;BYDAY=FR;UNTIL=2027010[78]T\\d{6}Z")))
+        assertEquals(LocalDate.of(2027, 1, 7).format(java.time.format.DateTimeFormatter.ofPattern("'Until 'd MMM yyyy")), rruleEnd(ended))
+        assertEquals("FREQ=DAILY;UNTIL=20270107", CalendarRepo.endBefore("FREQ=DAILY;UNTIL=20280101", java.time.Instant.parse("2027-01-08T00:00:00Z").toEpochMilli(), true))
+    }
+
     @Test fun every_n_days_weekly_weekdays_monthly() {
         val every3 = daily().copy(every = 3)
         assertTrue(TaskLogic.scheduledOn(every3, mon.plusDays(3))); assertFalse(TaskLogic.scheduledOn(every3, mon.plusDays(4)))

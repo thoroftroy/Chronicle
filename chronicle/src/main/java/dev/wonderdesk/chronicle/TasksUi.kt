@@ -46,6 +46,9 @@ fun TasksView(tasks: MutableList<Task>, save: () -> Unit, openRequest: MutableSt
     var showDone by rememberSaveable { mutableStateOf(false) }
     var byGroup by rememberSaveable { mutableStateOf(context.prefs("chronicle").getBoolean("tasksByGroup", false)) }
     var editing by remember { mutableStateOf<Task?>(null) }
+    // The day of a repeating task that was tapped, and the task whose deletion is being asked about.
+    var openedDay by remember { mutableStateOf<LocalDate?>(null) }
+    var deleting by remember { mutableStateOf<Task?>(null) }
     var iconFor by remember { mutableStateOf<LocalDate?>(null) }
     val expanded = remember { mutableStateListOf<String>() }
     LaunchedEffect(openRequest.value) { openRequest.value?.let { editing = it; openRequest.value = null } }
@@ -114,7 +117,7 @@ fun TasksView(tasks: MutableList<Task>, save: () -> Unit, openRequest: MutableSt
                         modifier = Modifier.clip(RoundedCornerShape(if (i == 0) r else 0.dp, if (i == 0) r else 0.dp, if (i == list.size - 1) r else 0.dp, if (i == list.size - 1) r else 0.dp))) {
                         TaskRow(o, Modifier.panelItem(i, list.size), overdue = name == "Overdue", showDay = byGroup || name == "Upcoming", expanded = o.task.id in expanded,
                             onToggle = { complete(o, !o.done) }, onTick = { tick(o, it) },
-                            onExpand = { if (o.task.id in expanded) expanded.remove(o.task.id) else expanded.add(o.task.id) }, onClick = { editing = o.task })
+                            onExpand = { if (o.task.id in expanded) expanded.remove(o.task.id) else expanded.add(o.task.id) }, onClick = { openedDay = o.day; editing = o.task })
                     }
                 }
             }
@@ -125,7 +128,7 @@ fun TasksView(tasks: MutableList<Task>, save: () -> Unit, openRequest: MutableSt
                 val all = doneToday + finished.filter { f -> doneToday.none { it.task.id == f.task.id } }
                 itemsIndexed(all, key = { _, o -> "d-${o.task.id}-${o.day.toEpochDay()}" }) { i, o ->
                     TaskRow(o, Modifier.panelItem(i, all.size), overdue = false, showDay = false, expanded = o.task.id in expanded, onToggle = { complete(o, false) }, onTick = { tick(o, it) },
-                        onExpand = { if (o.task.id in expanded) expanded.remove(o.task.id) else expanded.add(o.task.id) }, onClick = { editing = o.task })
+                        onExpand = { if (o.task.id in expanded) expanded.remove(o.task.id) else expanded.add(o.task.id) }, onClick = { openedDay = o.day; editing = o.task })
                 }
             }
         }
@@ -136,9 +139,32 @@ fun TasksView(tasks: MutableList<Task>, save: () -> Unit, openRequest: MutableSt
             if (t.title.isEmpty()) tasks.removeAll { it.id == t.id && it.title.isEmpty() }
             editing = null
         }, onSave = { n -> val i = tasks.indexOfFirst { it.id == n.id }; if (i >= 0) tasks[i] = n else tasks.add(0, n); save(); editing = null },
-            onDelete = { tasks.removeAll { it.id == t.id }; save(); editing = null })
+            onDelete = { if (TaskLogic.repeats(t) && openedDay != null) deleting = t else { tasks.removeAll { it.id == t.id }; save(); editing = null } })
+    }
+    deleting?.let { t ->
+        val day = openedDay ?: today
+        DeleteRepeating("Delete repeating task?", day, onDismiss = { deleting = null },
+            onOne = { replace(TaskLogic.without(t, day)); editing = null },
+            onLater = { val left = TaskLogic.endingBefore(t, day); if (left == null) { tasks.removeAll { it.id == t.id }; save() } else replace(left); editing = null },
+            onAll = { tasks.removeAll { it.id == t.id }; save(); editing = null })
     }
     iconFor?.let { d -> DayIconDialog(d, onDismiss = { iconFor = null }) }
+}
+
+/** Asks how much of something that repeats should go: one round, that and everything after it, or all of it. */
+@Composable
+fun DeleteRepeating(title: String, day: LocalDate, onDismiss: () -> Unit, onOne: () -> Unit, onLater: () -> Unit, onAll: () -> Unit) {
+    val p = wonderPalette()
+    val name = day.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM"))
+    WonderDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = {
+        Panel {
+            ListRow("Only this one", subtitle = name, onClick = { onDismiss(); onOne() })
+            PanelDivider()
+            ListRow("This and all later ones", subtitle = "From $name on. Earlier ones stay", onClick = { onDismiss(); onLater() })
+            PanelDivider()
+            ListRow("Every one", subtitle = "Also the ones in the past", onClick = { onDismiss(); onAll() })
+        }
+    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = p.text) } })
 }
 
 @Composable
@@ -346,7 +372,7 @@ fun TaskEditor(t: Task, groups: List<String>, onDismiss: () -> Unit, onSave: (Ta
             val anchor = if (repeat.isNotEmpty()) (dayOf() ?: today).toEpochDay() else 0L
             // Changing what repeats starts a new run of history; just editing words keeps it.
             val keep = repeat == t.repeat && anchor == (if (t.anchor > 0) t.anchor else anchor)
-            onSave(t.copy(title = title.trim(), notes = notes.trim(), due = due, dueHasTime = hasTime && due > 0, priority = if (important) 1 else 0, list = group.trim(),
+            onSave(t.copy(until = if (keep) t.until else 0L, skip = if (keep) t.skip else emptyList(), title = title.trim(), notes = notes.trim(), due = due, dueHasTime = hasTime && due > 0, priority = if (important) 1 else 0, list = group.trim(),
                 checklist = items.toList().let { l -> if (repeat.isNotEmpty()) l.map { it.copy(done = false) } else l },
                 repeat = repeat, every = every, days = if (repeat == "weekly") days else 0, anchor = if (keep && t.anchor > 0) t.anchor else anchor,
                 history = if (keep) t.history else emptyList(), checks = if (keep) t.checks else emptyMap(), asEvent = asEvent && hasTime && due > 0, minutes = minutes,
